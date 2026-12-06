@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 
-// Everything a reader creates stays on this device (localStorage). Nothing is sent to a server.
+// Everything a reader creates is kept on this device (localStorage). When they sign in, lib/sync.ts
+// copies the study items to their account; AI chats and usage stay on the device.
 
 type Listener = () => void;
 

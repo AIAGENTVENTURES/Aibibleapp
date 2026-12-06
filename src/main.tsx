@@ -4,6 +4,12 @@ import "@fontsource-variable/literata";
 import "@fontsource-variable/inter";
 import "./styles.css";
 import { App } from "./App";
+import { startAuth } from "./lib/auth";
+import { startSync } from "./lib/sync";
+
+// Accounts load after the reader paints, so Bible text is never held up by sign-in.
+startSync();
+void startAuth();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -1,11 +1,11 @@
 import { useMemo, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
 import { Markdown, ScriptureList } from "../components/Markdown";
-import { ask, friendlyError, NoKeyError, SERMON_PROMPT } from "../lib/ai";
-import { openMe, showPassage } from "../lib/nav";
+import { ask, friendlyError, NoKeyError, SignInRequiredError, SERMON_PROMPT } from "../lib/ai";
+import { openAiSetup, showPassage } from "../lib/nav";
 import { findRefsInText, formatRef } from "../lib/ref";
 import { sermons, uid, useStore, type Sermon } from "../lib/store";
-import { useHasKey } from "./Me";
+import { useAiReady } from "./Me";
 import { captionsToText } from "../lib/captions";
 
 export function Sermons() {
@@ -156,7 +156,8 @@ function NewSermon({ onCancel, onCreated }: { onCancel: () => void; onCreated: (
 }
 
 function SermonView({ s, onBack }: { s: Sermon; onBack: () => void }) {
-  const hasKey = useHasKey();
+  const ai = useAiReady();
+  const hasKey = ai.ready;
   const [busy, setBusy] = useState<{ text: string; status: string } | null>(null);
   const [error, setError] = useState("");
   const [showSource, setShowSource] = useState(false);
@@ -177,7 +178,7 @@ function SermonView({ s, onBack }: { s: Sermon; onBack: () => void }) {
       sermons.set((all) => ({ ...all, [s.id]: { ...all[s.id], study } }));
     } catch (e) {
       setError(friendlyError(e));
-      if (e instanceof NoKeyError) openMe("key");
+      if (e instanceof NoKeyError || e instanceof SignInRequiredError) openAiSetup();
     } finally {
       setBusy(null);
     }
@@ -227,14 +228,16 @@ function SermonView({ s, onBack }: { s: Sermon; onBack: () => void }) {
             <Icon name="sparkle" />
             <div>
               <strong>Ready to build the study.</strong>
-              <p className="muted small">This uses your AI key; a full sermon usually costs a few cents.</p>
+              <p className="muted small">
+                {ai.signedIn ? "This uses your AI key; a full sermon usually costs a few cents." : "Building a study uses AI, so it needs you signed in with your own AI key."}
+              </p>
               {hasKey ? (
                 <button className="btn btn-primary btn-sm" onClick={build}>
                   Build study
                 </button>
               ) : (
-                <button className="btn btn-primary btn-sm" onClick={() => openMe("key")}>
-                  Set up AI first
+                <button className="btn btn-primary btn-sm" onClick={openAiSetup} disabled={!ai.accounts}>
+                  {ai.signedIn ? "Set up AI first" : ai.accounts ? "Sign in first" : "AI opens soon"}
                 </button>
               )}
             </div>

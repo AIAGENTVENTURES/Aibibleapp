@@ -1,3 +1,4 @@
+import { isSignedIn } from "./auth";
 import { createElement, useEffect, useState } from "react";
 import { position } from "./store";
 import type { Ref } from "./ref";
@@ -47,6 +48,11 @@ export function askAbout(roleId: string, text: string) {
 
 export function openMe(section?: string) {
   nav.set({ tab: "me", meSection: section });
+}
+
+/** Send the reader to whatever AI study still needs: an account first, then their key. */
+export function openAiSetup() {
+  openMe(isSignedIn() ? "key" : "account");
 }
 
 export function useMediaQuery(q: string) {
