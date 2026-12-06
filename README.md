@@ -31,6 +31,10 @@ npm test
 - Berean Standard Bible: public domain (CC0) since April 30, 2023.
 - King James Version, American Standard Version (1901), Young's Literal Translation: public domain.
 - Text files come from scrollmapper/bible_databases. Cross-references are from OpenBible.info (CC BY), filtered to the strongest links.
-- Code: MIT.
+- Code: MIT (see LICENSE).
 
 The data script refuses any translation that isn't marked as openly licensed in `scripts/translations.json`.
+
+## Hosting
+
+Every push to `main` builds the app and publishes it to GitHub Pages (`.github/workflows/deploy.yml`). Pull requests run the tests (`.github/workflows/ci.yml`).
