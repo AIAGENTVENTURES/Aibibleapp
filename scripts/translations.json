@@ -1,0 +1,38 @@
+[
+  {
+    "id": "BSB",
+    "name": "Berean Standard Bible",
+    "year": 2023,
+    "language": "en",
+    "license": "public-domain",
+    "licenseNote": "Dedicated to the public domain (CC0) on April 30, 2023, per berean.bible.",
+    "source": "formats/json/BSB.json"
+  },
+  {
+    "id": "KJV",
+    "name": "King James Version",
+    "year": 1769,
+    "language": "en",
+    "license": "public-domain",
+    "licenseNote": "Public domain in the United States.",
+    "source": "formats/json/KJV.json"
+  },
+  {
+    "id": "ASV",
+    "name": "American Standard Version",
+    "year": 1901,
+    "language": "en",
+    "license": "public-domain",
+    "licenseNote": "Public domain.",
+    "source": "formats/json/ASV.json"
+  },
+  {
+    "id": "YLT",
+    "name": "Young's Literal Translation",
+    "year": 1898,
+    "language": "en",
+    "license": "public-domain",
+    "licenseNote": "Public domain.",
+    "source": "formats/json/YLT.json"
+  }
+]

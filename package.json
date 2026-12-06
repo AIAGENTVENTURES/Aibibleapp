@@ -1,0 +1,35 @@
+{
+  "name": "ai-bible",
+  "version": "1.0.0",
+  "description": "Free, open-source AI Bible study app: instant offline reading and Scripture-grounded AI study, installable on your phone.",
+  "scripts": {
+    "dev": "vite",
+    "data": "node scripts/build-bible.ts",
+    "build": "node scripts/build-bible.ts && tsc --noEmit && vite build",
+    "build:preview": "VITE_BUNDLE_ONLY=1 vite build --outDir dist-preview && node scripts/trim-preview.ts",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
+    "@fontsource-variable/inter": "^5.3.1",
+    "@fontsource-variable/literata": "^5.3.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.32",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^6.3.1",
+    "happy-dom": "^21.0.4",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2",
+    "workbox-window": "^7.4.1"
+  },
+  "type": "module",
+  "private": true
+}
