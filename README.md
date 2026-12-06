@@ -8,7 +8,7 @@ A free Bible app you install from the browser. It opens to the text instantly, w
 - **Ask:** a ministry team of seven roles (Teacher, Scholar, Pastor, Apologist, Life coach, Small group leader, Kids). Answers cite verses as `[[John 3:16]]`; the app inserts the verse text from its own copy and flags any quote that doesn't match a translation. Messages that suggest someone may be in danger show crisis help (988) at once.
 - **Sermons:** paste notes or a transcript, or upload a .txt, .vtt or .srt file. The app finds the verses and builds a study: summary, outline, Scripture cited, quotes, application, discussion questions.
 - **Plans:** short reading plans with no streaks or guilt.
-- **Me:** install the app, add your AI key (stored encrypted on this device only), choose a model and answer depth, offline download, saved items, giving.
+- **Me:** account (email code sign-in, sync, delete account), install the app, add your AI key (stored encrypted on this device only), choose a model and answer depth, offline download, saved items, giving.
 
 ## How the AI works
 
@@ -34,6 +34,10 @@ npm test
 - Code: MIT (see LICENSE).
 
 The data script refuses any translation that isn't marked as openly licensed in `scripts/translations.json`.
+
+## Accounts
+
+Signing in is required for AI study; reading is open to everyone. See [docs-accounts.md](docs-accounts.md) to switch accounts on.
 
 ## Hosting
 

@@ -5,7 +5,9 @@ import { APP_NAME, DONATE_URL, SOURCE_URL } from "../config";
 import { MODELS, testKey } from "../lib/ai";
 import { getBundle, listTranslations, type TranslationInfo } from "../lib/bible";
 import { bookById } from "../lib/books";
+import { accountsEnabled, auth, authError, deleteAccount, sendCode, signOut, updateName, verifyCode } from "../lib/auth";
 import { goToRef, nav } from "../lib/nav";
+import { syncNow, syncStatus } from "../lib/sync";
 import { formatRef } from "../lib/ref";
 import { apiKeyHint, loadApiKey, onKeyChange, removeApiKey, saveApiKey } from "../lib/secure";
 import { bookmarks, highlights, notes, settings, usage, useStore, type Level, type Tradition } from "../lib/store";
@@ -22,6 +24,14 @@ export function useHasKey() {
     };
   }, []);
   return has;
+}
+
+/** What AI study still needs on this device: an account, then the reader's own key. */
+export function useAiReady() {
+  const a = useStore(auth);
+  const hasKey = useHasKey();
+  const signedIn = a.status === "signedIn";
+  return { accounts: accountsEnabled, signedIn, hasKey, ready: signedIn && hasKey };
 }
 
 type BIPEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
@@ -64,7 +74,9 @@ export function Me() {
   const { meSection } = useStore(nav);
   const hasKey = useHasKey();
   const [hint, setHint] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<"" | "key" | "display" | "saved" | "about" | "install" | "support">("");
+  const a = useStore(auth);
+  const sync = useStore(syncStatus);
+  const [sheet, setSheet] = useState<"" | "account" | "key" | "display" | "saved" | "about" | "install" | "support">("");
   const u = useStore(usage);
   const inst = useInstall();
   const set = (patch: Partial<typeof s>) => settings.set((p) => ({ ...p, ...patch }));
@@ -79,11 +91,11 @@ export function Me() {
   }, [hasKey]);
 
   useEffect(() => {
-    if (meSection === "key") {
-      setSheet("key");
+    if (meSection === "key" || meSection === "account") {
+      setSheet(meSection === "key" && a.status === "signedIn" ? "key" : "account");
       nav.set({ meSection: undefined });
     }
-  }, [meSection]);
+  }, [meSection, a.status]);
 
   return (
     <div className="screen">
@@ -102,13 +114,50 @@ export function Me() {
           </button>
         )}
 
+        {a.status !== "off" && (
+          <>
+            <div className="section-label">Account</div>
+            <div className="group">
+              <button className="group-row" onClick={() => setSheet("account")}>
+                <span className="avatar">{a.status === "signedIn" ? (a.account.name || a.account.email).slice(0, 1).toUpperCase() : <Icon name="me" size={20} />}</span>
+                <span className="card-row-main">
+                  {a.status === "signedIn" ? (
+                    <>
+                      <span>{a.account.name || a.account.email}</span>
+                      <span className="muted small">
+                        {sync.state === "syncing"
+                          ? "Syncing…"
+                          : sync.state === "error"
+                            ? "Couldn't sync. Tap to try again."
+                            : "Notes, highlights and plans sync to your account"}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span>{a.status === "loading" ? "Checking your account…" : "Sign in or create a free account"}</span>
+                      <span className="muted small">Needed for AI study. Keeps your notes on every device.</span>
+                    </>
+                  )}
+                </span>
+                <Icon name="chevronRight" />
+              </button>
+            </div>
+          </>
+        )}
+
         <div className="section-label">AI study</div>
         <div className="group">
-          <button className="group-row" onClick={() => setSheet("key")}>
+          <button className="group-row" onClick={() => setSheet(a.status === "signedIn" ? "key" : "account")}>
             <Icon name="key" />
             <span className="card-row-main">
               <span>Your AI key</span>
-              <span className="muted small">{hasKey ? `Connected · ends in ${hint ?? "…"}` : "Not set up. Reading works without one."}</span>
+              <span className="muted small">{a.status !== "signedIn"
+                  ? accountsEnabled
+                    ? "Sign in first. Reading works without an account."
+                    : "AI study opens once accounts are switched on."
+                  : hasKey
+                    ? `Connected · ends in ${hint ?? "…"}`
+                    : "Not set up yet"}</span>
             </span>
             <span className={"status-dot" + (hasKey ? " ok" : "")} />
           </button>
@@ -207,6 +256,12 @@ export function Me() {
         </div>
       </div>
 
+      <AccountSheet
+        open={sheet === "account"}
+        onClose={() => setSheet("")}
+        onSignedIn={() => setSheet(hasKey ? "" : "key")}
+        onSync={syncNow}
+      />
       <KeySheet open={sheet === "key"} onClose={() => setSheet("")} hasKey={hasKey} />
       <DisplaySheet open={sheet === "display"} onClose={() => setSheet("")} />
       <SavedSheet open={sheet === "saved"} onClose={() => setSheet("")} />
@@ -404,7 +459,7 @@ function AboutSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
         </p>
         <h3>Your privacy</h3>
         <p>
-          Your notes, highlights, prayers and conversations stay on this device. Nothing is sent to us. When you ask the AI a question, it goes straight from your device to Anthropic using your own key.
+          Reading needs no account and sends nothing about you anywhere. If you sign in, your email, name, highlights, notes, saved verses, plans, sermon studies and settings are stored with your account so they follow you between devices, and you can delete it all from Me at any time. AI chats and your AI key never leave this device: a question goes straight from your device to Anthropic using your own key.
         </p>
         <h3>How the AI handles Scripture</h3>
         <p>
@@ -466,6 +521,200 @@ function InstallSheet({ open, onClose }: { open: boolean; onClose: () => void })
           Tap <strong>Add</strong>. {APP_NAME} now opens full screen from its own icon.
         </li>
       </ol>
+    </Sheet>
+  );
+}
+
+function AccountSheet({ open, onClose, onSignedIn, onSync }: { open: boolean; onClose: () => void; onSignedIn: () => void; onSync: () => void }) {
+  const a = useStore(auth);
+  const sync = useStore(syncStatus);
+  const [step, setStep] = useState<"email" | "code">("email");
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [sentAt, setSentAt] = useState(0);
+
+  useEffect(() => {
+    if (open) {
+      setError("");
+      setCode("");
+      setConfirmDelete(false);
+      if (a.status === "signedIn") setName(a.account.name);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setError("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(authError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const send = () =>
+    run(async () => {
+      if (!/^\S+@\S+\.\S+$/.test(email.trim())) throw new Error("That email address doesn't look right.");
+      await sendCode(email);
+      setSentAt(Date.now());
+      setStep("code");
+    });
+  const verify = () =>
+    run(async () => {
+      await verifyCode(email, code);
+      setStep("email");
+      onSignedIn();
+    });
+
+  if (a.status === "signedIn") {
+    const acc = a.account;
+    return (
+      <Sheet open={open} onClose={onClose} title="Your account" tall>
+        <div className="account-head">
+          <span className="avatar lg">{(acc.name || acc.email).slice(0, 1).toUpperCase()}</span>
+          <div>
+            <strong>{acc.name || "Add your name"}</strong>
+            <span className="muted small block">{acc.email}</span>
+          </div>
+        </div>
+        <label className="field">
+          <span className="row-label">Name</span>
+          <div className="inline-field">
+            <input className="input" value={name} maxLength={60} placeholder="What should we call you?" onChange={(e) => setName(e.target.value)} />
+            <button className="btn btn-secondary" disabled={busy || name.trim() === acc.name} onClick={() => run(() => updateName(name))}>
+              Save
+            </button>
+          </div>
+        </label>
+        <div className="group">
+          <button className="group-row" onClick={onSync}>
+            <Icon name="history" />
+            <span className="card-row-main">
+              <span>Sync</span>
+              <span className="muted small">
+                {sync.state === "syncing"
+                  ? "Syncing now…"
+                  : sync.state === "error"
+                    ? "The last sync didn't go through. Tap to try again."
+                    : sync.at
+                      ? `Up to date as of ${new Date(sync.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
+                      : "Highlights, notes, saved verses, plans, sermon studies and settings"}
+              </span>
+            </span>
+          </button>
+        </div>
+        <div className="privacy-note">
+          <Icon name="shield" size={18} />
+          <p className="small">
+            Your account holds your email, your name and the study items listed above. AI chats and your AI key stay on this device and are never synced.
+          </p>
+        </div>
+        {error && <p className="error">{error}</p>}
+        <button className="btn btn-secondary btn-block" disabled={busy} onClick={() => run(signOut)}>
+          Sign out
+        </button>
+        {!confirmDelete ? (
+          <button className="btn btn-ghost danger btn-block" onClick={() => setConfirmDelete(true)}>
+            Delete account
+          </button>
+        ) : (
+          <div className="callout danger-callout">
+            <Icon name="trash" />
+            <div>
+              <strong>Delete your account for good?</strong>
+              <p className="muted small">This removes your account and everything synced to it. What's on this device stays until you clear it.</p>
+              <div className="btn-row">
+                <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => run(deleteAccount)}>
+                  Delete my account
+                </button>
+                <button className="btn btn-ghost btn-sm" onClick={() => setConfirmDelete(false)}>
+                  Keep it
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </Sheet>
+    );
+  }
+
+  return (
+    <Sheet open={open} onClose={onClose} title={step === "email" ? "Sign in" : "Check your email"} tall>
+      {step === "email" ? (
+        <>
+          <p className="muted">
+            Use your email to sign in or create a free account. We'll send a 6-digit code, so there's no password to remember.
+          </p>
+          <label className="field">
+            <span className="row-label">Email</span>
+            <input
+              className="input"
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              autoCapitalize="none"
+              placeholder="you@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && send()}
+            />
+          </label>
+          {error && <p className="error">{error}</p>}
+          <button className="btn btn-primary btn-block" disabled={busy || !email.trim()} onClick={send}>
+            {busy ? "Sending…" : "Send my code"}
+          </button>
+          <ul className="perks">
+            <li>
+              <Icon name="sparkle" size={18} /> Unlocks AI study, the ministry team and sermon breakdowns
+            </li>
+            <li>
+              <Icon name="history" size={18} /> Keeps highlights, notes and plans on every device
+            </li>
+            <li>
+              <Icon name="heart" size={18} /> Free, with no ads and nothing to buy
+            </li>
+          </ul>
+        </>
+      ) : (
+        <>
+          <p className="muted">
+            We sent a code to <strong>{email.trim()}</strong>. Enter it here, or tap the link in the email.
+          </p>
+          <label className="field">
+            <span className="row-label">Code</span>
+            <input
+              className="input code-input"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={10}
+              placeholder="123456"
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/[^0-9]/g, ""))}
+              onKeyDown={(e) => e.key === "Enter" && code.length >= 6 && verify()}
+              autoFocus
+            />
+          </label>
+          {error && <p className="error">{error}</p>}
+          <button className="btn btn-primary btn-block" disabled={busy || code.length < 6} onClick={verify}>
+            {busy ? "Checking…" : "Sign in"}
+          </button>
+          <div className="btn-row center">
+            <button className="btn btn-ghost btn-sm" onClick={() => setStep("email")}>
+              Use another email
+            </button>
+            <button className="btn btn-ghost btn-sm" disabled={busy || Date.now() - sentAt < 30000} onClick={send}>
+              Send a new code
+            </button>
+          </div>
+        </>
+      )}
     </Sheet>
   );
 }

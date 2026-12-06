@@ -365,3 +365,21 @@ mark { background: var(--hl-yellow); color: inherit; border-radius: 3px; padding
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Accounts */
+.btn-danger { background: var(--danger); color: #fff; }
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.btn-row.center { justify-content: center; margin-top: 14px; }
+.btn-block + .btn-block { margin-top: 10px; }
+.avatar { width: 36px; height: 36px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 16px; }
+.avatar.lg { width: 56px; height: 56px; font-size: 22px; }
+.account-head { display: flex; align-items: center; gap: 14px; margin: 4px 0 18px; }
+.account-head strong { font-size: 18px; }
+.inline-field { display: flex; gap: 8px; }
+.inline-field .input { flex: 1; }
+.code-input { font-size: 26px; letter-spacing: 0.35em; text-align: center; font-variant-numeric: tabular-nums; }
+.perks { list-style: none; padding: 0; margin: 22px 0 0; display: grid; gap: 12px; }
+.perks li { display: flex; gap: 10px; align-items: flex-start; color: var(--ink-2, var(--ink)); font-size: 15px; }
+.perks svg { color: var(--accent); flex: none; margin-top: 2px; }
+.danger-callout { background: color-mix(in srgb, var(--danger) 12%, transparent); margin-top: 12px; }
+.danger-callout > svg { color: var(--danger); }

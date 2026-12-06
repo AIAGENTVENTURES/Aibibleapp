@@ -2,6 +2,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { BetaMessageParam, BetaToolUnion, BetaContentBlockParam, BetaToolResultBlockParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import { getCrossRefs, getPassage, searchBible } from "./bible";
 import { formatRef, parseOsis, parseRef } from "./ref";
+import { accountsEnabled, isSignedIn } from "./auth";
 import { loadApiKey } from "./secure";
 import { settings, usage, type ModelId } from "./store";
 
@@ -187,7 +188,19 @@ export class NoKeyError extends Error {
   }
 }
 
+/** AI study needs an account. Reading never does. */
+export class SignInRequiredError extends Error {
+  constructor() {
+    super(
+      accountsEnabled
+        ? "Sign in to use AI study. Reading, search, notes and plans stay open without an account."
+        : "AI study opens once accounts are switched on for this app.",
+    );
+  }
+}
+
 export async function client(): Promise<Anthropic> {
+  if (!isSignedIn()) throw new SignInRequiredError();
   const apiKey = await loadApiKey();
   if (!apiKey) throw new NoKeyError();
   return makeClient(apiKey, 2);
@@ -211,7 +224,7 @@ export async function testKey(apiKey: string, model: ModelId): Promise<{ ok: tru
 }
 
 export function friendlyError(e: unknown): string {
-  if (e instanceof NoKeyError) return e.message;
+  if (e instanceof NoKeyError || e instanceof SignInRequiredError) return e.message;
   const err = e as { status?: unknown; message?: unknown; name?: unknown } | null;
   const status = typeof err?.status === "number" ? err.status : undefined;
   const msg = String(err?.message ?? e ?? "");

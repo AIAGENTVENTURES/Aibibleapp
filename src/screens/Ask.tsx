@@ -2,17 +2,18 @@ import { useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
 import { Markdown, ScriptureList } from "../components/Markdown";
 import { Sheet } from "../components/Sheet";
-import { ask, friendlyError, NoKeyError, ROLES } from "../lib/ai";
+import { ask, friendlyError, NoKeyError, SignInRequiredError, ROLES } from "../lib/ai";
 import { checkQuotes, needsCrisisHelp, type QuoteCheck } from "../lib/checker";
-import { nav, openMe } from "../lib/nav";
+import { nav, openAiSetup } from "../lib/nav";
 import { chats, settings, uid, useStore, type Chat } from "../lib/store";
 import { listTranslations } from "../lib/bible";
-import { useHasKey } from "./Me";
+import { useAiReady } from "./Me";
 
 export function Ask() {
   const { pendingAsk } = useStore(nav);
   const all = useStore(chats);
-  const hasKey = useHasKey();
+  const ai = useAiReady();
+  const hasKey = ai.ready;
   const [chatId, setChatId] = useState<string | null>(() => sessionStorage.getItem("ab.chat"));
   const [roleId, setRoleId] = useState("teacher");
   const [draft, setDraft] = useState("");
@@ -86,7 +87,7 @@ export function Ask() {
           ...c,
           [cid]: { ...c[cid], messages: [...c[cid].messages, { role: "assistant", text: friendlyError(e), time: Date.now(), error: true }] },
         }));
-        if (e instanceof NoKeyError) openMe("key");
+        if (e instanceof NoKeyError || e instanceof SignInRequiredError) openAiSetup();
       }
     } finally {
       setStreaming(null);
@@ -163,13 +164,21 @@ export function Ask() {
             </div>
             {!hasKey && (
               <div className="callout">
-                <Icon name="key" />
+                <Icon name={ai.signedIn ? "key" : "me"} />
                 <div>
-                  <strong>Add your own AI key to ask questions.</strong>
-                  <p className="muted small">Reading, search, notes and plans work without one. Your key stays on this device.</p>
-                  <button className="btn btn-primary btn-sm" onClick={() => openMe("key")}>
-                    Set up AI
-                  </button>
+                  <strong>{ai.signedIn ? "Add your own AI key to ask questions." : "Sign in to ask questions."}</strong>
+                  <p className="muted small">
+                    {ai.signedIn
+                      ? "Your key stays on this device, and you pay Anthropic directly for what you use."
+                      : ai.accounts
+                        ? "A free account unlocks AI study and keeps your notes on every device. Reading, search and plans stay open to everyone."
+                        : "AI study opens once accounts are switched on. Reading, search, notes and plans work now."}
+                  </p>
+                  {(ai.signedIn || ai.accounts) && (
+                    <button className="btn btn-primary btn-sm" onClick={openAiSetup}>
+                      {ai.signedIn ? "Set up AI" : "Sign in"}
+                    </button>
+                  )}
                 </div>
               </div>
             )}
@@ -187,9 +196,9 @@ export function Ask() {
               <Markdown text={m.text} />
               {!m.error && <QuoteWarnings checks={checks[`${chat.id}.${m.time}`]} />}
               {!m.error && <ScriptureList text={m.text} />}
-              {m.error && /key/i.test(m.text) && (
-                <button className="btn btn-secondary btn-sm" onClick={() => openMe("key")}>
-                  Open AI settings
+              {m.error && /key|sign in/i.test(m.text) && (
+                <button className="btn btn-secondary btn-sm" onClick={openAiSetup}>
+                  {ai.signedIn ? "Open AI settings" : "Sign in"}
                 </button>
               )}
             </div>
