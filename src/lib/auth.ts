@@ -63,6 +63,26 @@ export function onSignedIn(fn: (a: Account) => void) {
   return () => signedInHooks.delete(fn);
 }
 
+const beforeSignOutHooks = new Set<() => Promise<void>>();
+/** Run something before signing out, like sending changes not yet synced (used by sync). */
+export function onBeforeSignOut(fn: () => Promise<void>) {
+  beforeSignOutHooks.add(fn);
+  return () => beforeSignOutHooks.delete(fn);
+}
+
+const deletedHooks = new Set<() => void>();
+/** Run something after the account is deleted (used by sync). */
+export function onAccountDeleted(fn: () => void) {
+  deletedHooks.add(fn);
+  return () => deletedHooks.delete(fn);
+}
+
+async function runBeforeSignOut() {
+  // Give unsynced changes a few seconds to reach the account, but never block signing out.
+  const hooks = [...beforeSignOutHooks].map((h) => h().catch(() => {}));
+  await Promise.race([Promise.all(hooks), new Promise((r) => setTimeout(r, 5000))]);
+}
+
 let started = false;
 /** Restore the saved session, if any, and follow sign-ins and sign-outs. */
 export async function startAuth() {
@@ -88,8 +108,8 @@ export async function startAuth() {
 
 const AUTH_MESSAGES: [RegExp, string][] = [
   [/rate limit|too many|security purposes/i, "Too many codes asked for. Wait a minute, then try again."],
-  [/expired|invalid/i, "That code didn't work. Check it, or ask for a new one."],
-  [/email.*(invalid|format)/i, "That email address doesn't look right."],
+  [/email.*(invalid|format)|(invalid|format).*email/i, "That email address doesn't look right."],
+  [/expired|invalid|token/i, "That code didn't work. Check it, or ask for a new one."],
   [/fetch|network/i, "Couldn't reach the sign-in service. Check your connection."],
 ];
 export function authError(e: unknown): string {
@@ -122,6 +142,7 @@ export async function updateName(name: string) {
 
 export async function signOut() {
   const sb = await supabase();
+  await runBeforeSignOut();
   await sb.auth.signOut();
   setState({ status: "signedOut" });
 }
@@ -131,6 +152,7 @@ export async function deleteAccount() {
   const sb = await supabase();
   const { error } = await sb.rpc("delete_my_account");
   if (error) throw error;
+  deletedHooks.forEach((h) => h());
   await sb.auth.signOut({ scope: "local" });
   setState({ status: "signedOut" });
 }

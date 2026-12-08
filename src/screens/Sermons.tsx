@@ -155,6 +155,9 @@ function NewSermon({ onCancel, onCreated }: { onCancel: () => void; onCreated: (
   );
 }
 
+/** About two hours of speech; longer transcripts are cut here so one study stays a sensible size. */
+const MAX_SOURCE = 120000;
+
 function SermonView({ s, onBack }: { s: Sermon; onBack: () => void }) {
   const ai = useAiReady();
   const hasKey = ai.ready;
@@ -169,13 +172,14 @@ function SermonView({ s, onBack }: { s: Sermon; onBack: () => void }) {
       const header = `Sermon: ${s.title}${s.preacher ? ` by ${s.preacher}` : ""}${s.date ? ` (${s.date})` : ""}`;
       const study = await ask({
         roleId: "group",
-        history: [{ role: "user", text: `${SERMON_PROMPT}\n\n${header}\n\n<sermon>\n${s.source.slice(0, 120000)}\n</sermon>` }],
+        history: [{ role: "user", text: `${SERMON_PROMPT}\n\n${header}\n\n<sermon>\n${s.source.slice(0, MAX_SOURCE)}\n</sermon>` }],
         extraSystem: "You are acting as the Sermon analyst for this request.",
         onText: (t) => setBusy((b) => ({ text: t, status: b?.status ?? "" })),
         onStatus: (status) => setBusy((b) => ({ text: b?.text ?? "", status })),
         maxTokens: 24000,
       });
-      sermons.set((all) => ({ ...all, [s.id]: { ...all[s.id], study } }));
+      // Skip saving if the study was deleted while it was being built.
+      sermons.set((all) => (all[s.id] ? { ...all, [s.id]: { ...all[s.id], study } } : all));
     } catch (e) {
       setError(friendlyError(e));
       if (e instanceof NoKeyError || e instanceof SignInRequiredError) openAiSetup();
@@ -208,6 +212,7 @@ function SermonView({ s, onBack }: { s: Sermon; onBack: () => void }) {
             className="icon-btn"
             aria-label="Delete study"
             onClick={() => {
+              if (!window.confirm(`Delete "${s.title}" and its study? This can't be undone.`)) return;
               sermons.set((all) => {
                 const n = { ...all };
                 delete n[s.id];
@@ -231,6 +236,9 @@ function SermonView({ s, onBack }: { s: Sermon; onBack: () => void }) {
               <p className="muted small">
                 {ai.signedIn ? "This uses your AI key; a full sermon usually costs a few cents." : "Building a study uses AI, so it needs you signed in with your own AI key."}
               </p>
+              {s.source.length > MAX_SOURCE && (
+                <p className="muted small">This transcript is very long, so the study covers about the first {Math.round(MAX_SOURCE / 6 / 1000)},000 words.</p>
+              )}
               {hasKey ? (
                 <button className="btn btn-primary btn-sm" onClick={build}>
                   Build study

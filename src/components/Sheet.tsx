@@ -20,16 +20,40 @@ export function Sheet({
   const ref = useRef<HTMLDivElement>(null);
   const start = useRef<number | null>(null);
 
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    // Move focus into the sheet (unless a field inside already took it), keep Tab inside, and give it back on close.
+    const opener = document.activeElement as HTMLElement | null;
+    const sheet = ref.current;
+    if (sheet && !sheet.contains(document.activeElement)) sheet.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") return closeRef.current();
+      if (e.key !== "Tab" || !sheet) return;
+      const items = [...sheet.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter(
+        (el) => !el.hasAttribute("disabled"),
+      );
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === sheet)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
     window.addEventListener("keydown", onKey);
     document.body.classList.add("sheet-open");
     return () => {
       window.removeEventListener("keydown", onKey);
       document.body.classList.remove("sheet-open");
+      if (opener && document.contains(opener)) opener.focus({ preventScroll: true });
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
   return (
@@ -37,6 +61,7 @@ export function Sheet({
       <div className="sheet-backdrop" onClick={onClose} />
       <div
         ref={ref}
+        tabIndex={-1}
         className={"sheet" + (tall ? " sheet-tall" : "")}
         onTouchStart={(e) => {
           const t = e.target as HTMLElement;

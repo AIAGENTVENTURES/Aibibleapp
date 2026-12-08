@@ -19,7 +19,6 @@ export function Ask() {
   const [draft, setDraft] = useState("");
   const [streaming, setStreaming] = useState<{ text: string; status: string } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [checks, setChecks] = useState<Record<string, QuoteCheck[]>>({});
   const abort = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const handled = useRef<number>(0);
@@ -73,9 +72,6 @@ export function Ask() {
         ...c,
         [cid]: { ...c[cid], updated: msgTime, messages: [...c[cid].messages, { role: "assistant", text: answer || "_No answer came back. Try again._", time: msgTime }] },
       }));
-      const translations = (await listTranslations().catch(() => [])).map((t) => t.id);
-      const result = await checkQuotes(answer, translations.length ? translations : [settings.get().translation]);
-      if (result.length) setChecks((p) => ({ ...p, [`${cid}.${msgTime}`]: result }));
     } catch (e) {
       if (ctrl.signal.aborted) {
         chats.set((c) => ({
@@ -98,6 +94,8 @@ export function Ask() {
   // A request sent from elsewhere in the app, like "Explain" on a verse.
   useEffect(() => {
     if (!pendingAsk || pendingAsk.id === handled.current) return;
+    // Wait until sign-in and the key have been read, or a ready reader gets a draft instead of an answer.
+    if (!ai.known) return;
     handled.current = pendingAsk.id;
     nav.set({ pendingAsk: undefined });
     setRoleId(pendingAsk.roleId);
@@ -108,7 +106,7 @@ export function Ask() {
     }
     send(pendingAsk.text, pendingAsk.roleId, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingAsk, hasKey]);
+  }, [pendingAsk, hasKey, ai.known]);
 
   const newChat = (r?: string) => {
     setChatId(null);
@@ -194,7 +192,7 @@ export function Ask() {
           ) : (
             <div key={i} className={"msg msg-ai" + (m.error ? " msg-error" : "")}>
               <Markdown text={m.text} />
-              {!m.error && <QuoteWarnings checks={checks[`${chat.id}.${m.time}`]} />}
+              {!m.error && <QuoteWarnings text={m.text} />}
               {!m.error && <ScriptureList text={m.text} />}
               {m.error && /key|sign in/i.test(m.text) && (
                 <button className="btn btn-secondary btn-sm" onClick={openAiSetup}>
@@ -293,8 +291,21 @@ export function Ask() {
   );
 }
 
-function QuoteWarnings({ checks }: { checks?: QuoteCheck[] }) {
-  const bad = checks?.filter((c) => !c.ok) ?? [];
+/** Checks the answer's quotations against the Bible text, each time the answer is shown. */
+function QuoteWarnings({ text }: { text: string }) {
+  const [checks, setChecks] = useState<QuoteCheck[]>([]);
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const translations = (await listTranslations().catch(() => [])).map((t) => t.id);
+      const result = await checkQuotes(text, translations.length ? translations : [settings.get().translation]).catch(() => []);
+      if (live) setChecks(result);
+    })();
+    return () => {
+      live = false;
+    };
+  }, [text]);
+  const bad = checks.filter((c) => !c.ok);
   if (!bad.length) return null;
   return (
     <div className="warn">

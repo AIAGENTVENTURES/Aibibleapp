@@ -60,8 +60,8 @@ export function Plans() {
 
 function Bar({ value, max }: { value: number; max: number }) {
   return (
-    <span className="bar" role="progressbar" aria-valuenow={value} aria-valuemax={max}>
-      <span style={{ width: `${(value / max) * 100}%` }} />
+    <span className="bar" role="progressbar" aria-valuenow={value} aria-valuemin={0} aria-valuemax={max} aria-label={`${value} of ${max} days read`}>
+      <span style={{ width: `${max ? Math.min(100, (value / max) * 100) : 0}%` }} />
     </span>
   );
 }

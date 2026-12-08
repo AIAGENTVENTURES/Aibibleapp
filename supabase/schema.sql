@@ -8,6 +8,10 @@ create table if not exists public.user_data (
   updated_at timestamptz not null default now()
 );
 
+-- Keep one account's copy to a sensible size (10 MB), so the free database can't be filled by one person.
+alter table public.user_data drop constraint if exists user_data_size;
+alter table public.user_data add constraint user_data_size check (octet_length(data::text) <= 10000000);
+
 alter table public.user_data enable row level security;
 
 -- Each account can read and write only its own row.

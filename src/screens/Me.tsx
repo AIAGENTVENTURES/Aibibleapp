@@ -3,7 +3,7 @@ import { Icon } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
 import { APP_NAME, DONATE_URL, SOURCE_URL } from "../config";
 import { MODELS, testKey } from "../lib/ai";
-import { getBundle, listTranslations, type TranslationInfo } from "../lib/bible";
+import { isSavedOffline, listTranslations, saveOffline, type TranslationInfo } from "../lib/bible";
 import { bookById } from "../lib/books";
 import { accountsEnabled, auth, authError, deleteAccount, sendCode, signOut, updateName, verifyCode } from "../lib/auth";
 import { goToRef, nav } from "../lib/nav";
@@ -13,25 +13,35 @@ import { apiKeyHint, loadApiKey, onKeyChange, removeApiKey, saveApiKey } from ".
 import { bookmarks, highlights, notes, settings, usage, useStore, type Level, type Tradition } from "../lib/store";
 import { DisplaySheet } from "./Read";
 
-export function useHasKey() {
-  const [has, setHas] = useState<boolean>(false);
+/** Whether this device has an AI key: undefined until the encrypted store has been checked. */
+function useKeyState(): boolean | undefined {
+  const [has, setHas] = useState<boolean | undefined>(undefined);
   useEffect(() => {
-    const check = () => loadApiKey().then((k) => setHas(!!k));
+    let live = true;
+    const check = () => loadApiKey().then((k) => live && setHas(!!k));
     check();
     const off = onKeyChange(check);
     return () => {
+      live = false;
       off();
     };
   }, []);
   return has;
 }
 
+export function useHasKey() {
+  return useKeyState() === true;
+}
+
 /** What AI study still needs on this device: an account, then the reader's own key. */
 export function useAiReady() {
   const a = useStore(auth);
-  const hasKey = useHasKey();
+  const key = useKeyState();
   const signedIn = a.status === "signedIn";
-  return { accounts: accountsEnabled, signedIn, hasKey, ready: signedIn && hasKey };
+  const hasKey = key === true;
+  // known is false for a moment at start-up, while the saved sign-in and key are read.
+  const known = a.status !== "loading" && key !== undefined;
+  return { accounts: accountsEnabled, signedIn, hasKey, known, ready: signedIn && hasKey };
 }
 
 type BIPEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
@@ -274,14 +284,13 @@ export function Me() {
 
 function OfflineRow({ translation }: { translation: string }) {
   const [state, setState] = useState<"idle" | "busy" | "done" | "error">(() =>
-    localStorage.getItem(`ab.offline.${translation}`) ? "done" : "idle",
+    isSavedOffline(translation) ? "done" : "idle",
   );
-  useEffect(() => setState(localStorage.getItem(`ab.offline.${translation}`) ? "done" : "idle"), [translation]);
+  useEffect(() => setState(isSavedOffline(translation) ? "done" : "idle"), [translation]);
   const run = async () => {
     setState("busy");
     try {
-      await getBundle(translation);
-      localStorage.setItem(`ab.offline.${translation}`, String(Date.now()));
+      await saveOffline(translation);
       setState("done");
     } catch {
       setState("error");
@@ -536,6 +545,13 @@ function AccountSheet({ open, onClose, onSignedIn, onSync }: { open: boolean; on
   const [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [sentAt, setSentAt] = useState(0);
+  const [, tick] = useState(0);
+  // Re-render once the 30-second wait for "Send a new code" is over.
+  useEffect(() => {
+    if (!sentAt) return;
+    const t = setTimeout(() => tick((n) => n + 1), Math.max(0, sentAt + 30000 - Date.now()) + 50);
+    return () => clearTimeout(t);
+  }, [sentAt]);
 
   useEffect(() => {
     if (open) {

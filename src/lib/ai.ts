@@ -9,10 +9,11 @@ import { settings, usage, type ModelId } from "./store";
 // AI runs straight from this device to Anthropic with the reader's own key.
 // Our servers never see the key or the conversation.
 
-export const MODELS: { id: ModelId; name: string; blurb: string; inPrice: number; outPrice: number }[] = [
-  { id: "claude-opus-5-5", name: "Claude Opus 5.5", blurb: "Deepest answers. About 4¢ a question.", inPrice: 4, outPrice: 20 },
-  { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", blurb: "Fast and thoughtful. About 2¢ a question.", inPrice: 2, outPrice: 10 },
-  { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", blurb: "Quickest and cheapest. Well under 1¢ a question.", inPrice: 0.1, outPrice: 0.5 },
+// Prices in US dollars per million tokens. cacheRead is the share of the input price a cached read costs.
+export const MODELS: { id: ModelId; name: string; blurb: string; inPrice: number; outPrice: number; cacheRead: number }[] = [
+  { id: "claude-opus-5-5", name: "Claude Opus 5.5", blurb: "Deepest answers. About 4¢ a question.", inPrice: 4, outPrice: 20, cacheRead: 0.05 },
+  { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", blurb: "Fast and thoughtful. About 2¢ a question.", inPrice: 2, outPrice: 10, cacheRead: 0.05 },
+  { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", blurb: "Quickest and cheapest. Well under 1¢ a question.", inPrice: 0.1, outPrice: 0.5, cacheRead: 0.1 },
 ];
 
 export type Role = { id: string; name: string; tagline: string; starter: string[]; prompt: string };
@@ -246,7 +247,7 @@ function addUsage(model: ModelId, u: { input_tokens: number; output_tokens: numb
   const cacheRead = u.cache_read_input_tokens ?? 0;
   const cacheWrite = u.cache_creation_input_tokens ?? 0;
   const dollars =
-    (u.input_tokens * m.inPrice + cacheRead * m.inPrice * 0.1 + cacheWrite * m.inPrice * 1.25 + u.output_tokens * m.outPrice) / 1e6;
+    (u.input_tokens * m.inPrice + cacheRead * m.inPrice * m.cacheRead + cacheWrite * m.inPrice * 1.25 + u.output_tokens * m.outPrice) / 1e6;
   usage.set((p) => ({
     ...p,
     inputTokens: p.inputTokens + u.input_tokens + cacheRead + cacheWrite,
@@ -340,6 +341,9 @@ export async function ask(opts: AskOptions): Promise<string> {
     }
     messages.push({ role: "user", content: results });
   }
+  // Ran out of lookups before the model finished.
+  shown += (shown ? "\n\n" : "") + "_I looked up a lot for this one and stopped before finishing. Ask me to continue._";
+  opts.onText(shown);
   return shown;
 }
 
