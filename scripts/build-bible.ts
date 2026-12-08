@@ -9,7 +9,9 @@ import { join } from "node:path";
 import { BOOKS } from "../src/lib/books.ts";
 
 // scrollmapper/bible_databases (MIT code; per-translation licenses recorded in scripts/translations.json).
-const SOURCE = "https://raw.githubusercontent.com/scrollmapper/bible_databases/master/";
+// Pinned to one commit so every build ships the same text; change it on purpose to take updates.
+const SOURCE_COMMIT = "59b18c5af5845728c275d5b7178ad0d024172b1f";
+const SOURCE = `https://raw.githubusercontent.com/scrollmapper/bible_databases/${SOURCE_COMMIT}/`;
 const ALLOWED_LICENSES = new Set(["public-domain", "cc0", "cc-by", "cc-by-sa"]);
 const root = new URL("..", import.meta.url).pathname;
 const cacheDir = join(root, "data", "cache");

@@ -33,16 +33,49 @@ export function listTranslations(): Promise<TranslationInfo[]> {
   return translationsPromise;
 }
 
-/** One chapter as an array of verse texts (index 0 is verse 1). Uses the whole-Bible bundle if it is already loaded. */
+/** Whether the reader downloaded this translation for offline reading (Me > Offline Bible). */
+export function isSavedOffline(translation: string): boolean {
+  try {
+    return Boolean(localStorage.getItem(`ab.offline.${translation}`));
+  } catch {
+    return false;
+  }
+}
+
+/** Download a whole translation so every chapter reads offline. */
+export async function saveOffline(translation: string) {
+  await getBundle(translation);
+  try {
+    localStorage.setItem(`ab.offline.${translation}`, String(Date.now()));
+  } catch {
+    /* ignore */
+  }
+}
+
+function fromBundle(translation: string, book: string, chapter: number): Promise<string[]> {
+  const bi = BOOKS.findIndex((b) => b.id === book);
+  return getBundle(translation).then((all) => {
+    const verses = all[bi]?.[chapter - 1];
+    if (!verses) throw new Error(`No ${book} ${chapter} in ${translation}.`);
+    return verses;
+  });
+}
+
+/**
+ * One chapter as an array of verse texts (index 0 is verse 1). Uses the whole-Bible bundle if it is
+ * already loaded, and falls back to the saved bundle when the chapter can't be fetched (offline).
+ */
 export function getChapter(translation: string, book: string, chapter: number): Promise<string[]> {
   const key = `${translation}/${book}/${chapter}`;
   let p = chapterCache.get(key);
   if (!p) {
-    const bundle = BUNDLE_ONLY ? getBundle(translation) : bundleCache.get(translation);
-    const bi = BOOKS.findIndex((b) => b.id === book);
-    p = bundle
-      ? bundle.then((all) => all[bi][chapter - 1])
-      : getJSON<string[]>(`bible/${translation}/${book}/${chapter}.json`);
+    p =
+      BUNDLE_ONLY || bundleCache.has(translation)
+        ? fromBundle(translation, book, chapter)
+        : getJSON<string[]>(`bible/${translation}/${book}/${chapter}.json`).catch((e) => {
+            if (isSavedOffline(translation)) return fromBundle(translation, book, chapter);
+            throw e;
+          });
     p.catch(() => chapterCache.delete(key));
     chapterCache.set(key, p);
   }

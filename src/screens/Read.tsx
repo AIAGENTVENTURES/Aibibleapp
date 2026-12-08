@@ -25,8 +25,12 @@ export function Read() {
   const nt = useStore(notes);
   const bm = useStore(bookmarks);
   const book = bookById(pos.book) ?? BOOKS[42];
-  const [verses, setVerses] = useState<string[] | null>(null);
-  const [error, setError] = useState("");
+  // The loaded text remembers which chapter it is, so a new chapter never shows the old one's verses.
+  const chapterKey = `${s.translation}/${book.id}/${pos.chapter}`;
+  const [loaded, setLoaded] = useState<{ key: string; verses: string[] } | null>(null);
+  const [failed, setFailed] = useState<{ key: string; message: string } | null>(null);
+  const verses = loaded?.key === chapterKey ? loaded.verses : null;
+  const error = failed?.key === chapterKey ? failed.message : "";
   const [selected, setSelected] = useState<number[]>([]);
   const [sheet, setSheet] = useState<"" | "books" | "translation" | "display" | "search" | "note" | "xref" | "compare">("");
   const [speaking, setSpeaking] = useState(false);
@@ -37,15 +41,17 @@ export function Read() {
   // Load the chapter: from memory or the device cache if we have it, otherwise one small file.
   useEffect(() => {
     let live = true;
-    setError("");
+    const key = `${s.translation}/${book.id}/${pos.chapter}`;
     setSelected([]);
     getChapter(s.translation, book.id, pos.chapter).then(
       (v) => {
         if (!live) return;
-        setVerses(v);
+        setLoaded({ key, verses: v });
         prefetchAround(s.translation, book.id, pos.chapter);
       },
-      () => live && setError("This chapter couldn't load. Check your connection, or download the Bible for offline use in Me."),
+      () =>
+        live &&
+        setFailed({ key, message: "This chapter couldn't load. Check your connection, or download the Bible for offline use in Me." }),
     );
     return () => {
       live = false;
@@ -220,7 +226,21 @@ export function Read() {
                 const cls = ["verse", hl[k] ? `hl-${hl[k]}` : "", selected.includes(v) ? "sel" : ""].join(" ");
                 return (
                   <Fragment key={v}>
-                    <span className={cls} data-v={v} onClick={() => toggle(v)}>
+                    <span
+                      className={cls}
+                      data-v={v}
+                      role="button"
+                      tabIndex={0}
+                      aria-pressed={selected.includes(v)}
+                      aria-label={`Verse ${v}`}
+                      onClick={() => toggle(v)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          toggle(v);
+                        }
+                      }}
+                    >
                       {s.verseNumbers && <sup className="vnum">{v}</sup>}
                       {text || <span className="muted small">(Not in the earliest manuscripts.)</span>}
                       {nt[k] && <span className="note-dot" aria-label="Has a note" />}
@@ -473,19 +493,25 @@ function SearchSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
     const query = q.trim();
     if (query.length < 2) {
       setRes(null);
+      setBusy(false);
       return;
     }
+    let live = true;
     setBusy(true);
     const id = setTimeout(() => {
       searchBible(s.translation, query, { limit: 100, testament: testament || undefined }).then(
         (r) => {
+          if (!live) return; // a newer search is on its way
           setRes(r);
           setBusy(false);
         },
-        () => setBusy(false),
+        () => live && setBusy(false),
       );
     }, 220);
-    return () => clearTimeout(id);
+    return () => {
+      live = false;
+      clearTimeout(id);
+    };
   }, [q, open, s.translation, testament]);
   const jump = parseRef(q);
   const words = q.toLowerCase().split(/\s+/).filter((w) => w.length > 1);
@@ -579,7 +605,7 @@ function NoteSheet({ r, onClose }: { r: Ref; onClose: () => void }) {
   return (
     <Sheet open onClose={onClose} title={`Note on ${formatRef({ ...r, endVerse: undefined })}`}>
       <textarea className="textarea" rows={6} value={text} onChange={(e) => setText(e.target.value)} placeholder="What stood out to you?" autoFocus />
-      <p className="muted small">Notes stay on this device.</p>
+      <p className="muted small">Notes are private: kept on this device, and in your account when you're signed in.</p>
       <div className="row-end">
         {existing && (
           <button className="btn btn-ghost danger" onClick={() => { setText(""); notes.set((n) => { const x = { ...n }; delete x[k]; return x; }); onClose(); }}>
@@ -621,11 +647,19 @@ function XrefRow({ r }: { r: Ref }) {
   const s = useStore(settings);
   const [text, setText] = useState("");
   useEffect(() => {
-    getChapter(s.translation, r.book, r.chapter).then((v) => {
-      const from = r.verse ?? 1;
-      const to = r.endChapter ? v.length : (r.endVerse ?? from);
-      setText(v.slice(from - 1, Math.min(to, from + 2)).join(" ") + (to > from + 2 ? " …" : ""));
-    });
+    let live = true;
+    getChapter(s.translation, r.book, r.chapter).then(
+      (v) => {
+        if (!live) return;
+        const from = r.verse ?? 1;
+        const to = r.endChapter ? v.length : (r.endVerse ?? from);
+        setText(v.slice(from - 1, Math.min(to, from + 2)).join(" ") + (to > from + 2 ? " …" : ""));
+      },
+      () => live && setText("Couldn't load this verse."),
+    );
+    return () => {
+      live = false;
+    };
   }, [r, s.translation]);
   return (
     <button className="result" onClick={() => showPassage(r)}>
@@ -639,11 +673,17 @@ function CompareSheet({ r, onClose }: { r: Ref; onClose: () => void }) {
   const list = useTranslations();
   const [rows, setRows] = useState<Record<string, string>>({});
   useEffect(() => {
+    let live = true;
+    setRows({});
     for (const t of list) {
-      getChapter(t.id, r.book, r.chapter).then((v) =>
-        setRows((p) => ({ ...p, [t.id]: v.slice((r.verse ?? 1) - 1, r.endVerse ?? r.verse).join(" ") })),
+      getChapter(t.id, r.book, r.chapter).then(
+        (v) => live && setRows((p) => ({ ...p, [t.id]: v.slice((r.verse ?? 1) - 1, r.endVerse ?? r.verse).join(" ") })),
+        () => live && setRows((p) => ({ ...p, [t.id]: "Couldn't load this translation." })),
       );
     }
+    return () => {
+      live = false;
+    };
   }, [list, r]);
   const ordered = useMemo(() => [...list].sort((a, b) => (a.id === settings.get().translation ? -1 : b.id === settings.get().translation ? 1 : 0)), [list]);
   return (

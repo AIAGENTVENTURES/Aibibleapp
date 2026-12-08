@@ -4,31 +4,61 @@
 const DB = "ab-secure";
 const STORE = "kv";
 
+let dbPromise: Promise<IDBDatabase> | undefined;
+/** One shared connection for the app's lifetime. */
 function openDB(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  dbPromise ??= new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(DB, 1);
     req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = undefined;
+      };
+      resolve(db);
+    };
     req.onerror = () => reject(req.error);
+  }).catch((e) => {
+    dbPromise = undefined;
+    throw e;
   });
+  return dbPromise;
 }
 
+/** Runs one request and resolves once its transaction has finished (so writes are on disk). */
 async function idb<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest): Promise<T> {
   const db = await openDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, mode);
     const req = fn(tx.objectStore(STORE));
-    req.onsuccess = () => resolve(req.result as T);
-    req.onerror = () => reject(req.error);
+    tx.oncomplete = () => resolve(req.result as T);
+    tx.onerror = () => reject(tx.error ?? req.error);
+    tx.onabort = () => reject(tx.error ?? new Error("Storage was interrupted."));
   });
 }
 
-async function deviceKey(): Promise<CryptoKey> {
-  const existing = await idb<CryptoKey | undefined>("readonly", (s) => s.get("deviceKey"));
-  if (existing) return existing;
-  const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
-  await idb("readwrite", (s) => s.put(key, "deviceKey"));
-  return key;
+let keyPromise: Promise<CryptoKey> | undefined;
+/** The device's encryption key. Made once; two callers at the same moment get the same key. */
+function deviceKey(): Promise<CryptoKey> {
+  keyPromise ??= (async () => {
+    const existing = await idb<CryptoKey | undefined>("readonly", (s) => s.get("deviceKey"));
+    if (existing) return existing;
+    const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    // "add" fails if another tab made a key first; then use that one.
+    try {
+      await idb("readwrite", (s) => s.add(key, "deviceKey"));
+      return key;
+    } catch {
+      const other = await idb<CryptoKey | undefined>("readonly", (s) => s.get("deviceKey"));
+      if (other) return other;
+      throw new Error("Couldn't set up secure storage on this device.");
+    }
+  })().catch((e) => {
+    keyPromise = undefined;
+    throw e;
+  });
+  return keyPromise;
 }
 
 let memo: string | null | undefined;

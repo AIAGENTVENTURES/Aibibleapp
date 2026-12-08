@@ -38,6 +38,12 @@ export default defineConfig({
         navigateFallback: "index.html",
         runtimeCaching: [
           {
+            // Whole-Bible downloads from Me > Offline Bible: kept in their own cache so they're never evicted.
+            urlPattern: ({ url }) => /\/bible\/[^/]+\/all\.json$/.test(url.pathname),
+            handler: "CacheFirst",
+            options: { cacheName: "bible-offline", cacheableResponse: { statuses: [0, 200] } },
+          },
+          {
             urlPattern: ({ url }) => /\/(bible|xref)\//.test(url.pathname),
             handler: "CacheFirst",
             options: {
